@@ -1,0 +1,173 @@
+# ============================================================================
+# Bitcoin 14-Day Price Prediction — Configuration
+# ============================================================================
+
+data:
+  start_date: "2018-02-01"  # FGI data starts Feb 2018
+  cache_dir: "data/raw"
+  processed_dir: "data/processed"
+  cache_ttl_hours: 24
+
+  yfinance:
+    btc_ticker: "BTC-USD"
+    macro_tickers:
+      vix: "^VIX"
+      dxy: "DX-Y.NYB"
+      sp500: "^GSPC"
+      gold: "GC=F"
+
+  fgi:
+    url: "https://api.alternative.me/fng/"
+    limit: 0  # 0 = all available data
+
+  bgeometrics:
+    base_url: "https://bitcoin-data.com/v1"
+    endpoints:
+      mvrv: "mvrv"
+      sopr: "sopr"
+      cdd: "cdd"
+      puell: "puell-multiple"
+      funding_rate: "funding-rate"
+      open_interest: "open-interest"
+
+  coinmetrics:
+    asset: "btc"
+    metrics:
+      - "TxCnt"
+      - "AdrActCnt"
+      - "HashRate"
+      - "BlkCnt"
+
+features:
+  technical:
+    macd: [12, 26, 9]
+    rsi_period: 14
+    bb_period: 20
+    bb_std: 2.0
+    atr_period: 14
+    ema_periods: [9, 21, 50]
+    stoch_period: 14
+    log_return_periods: [1, 7, 14, 28]
+    realized_vol_window: 20
+    momentum_periods: [7, 14, 28]
+
+  sentiment:
+    fgi_ma_windows: [7, 30]
+    fgi_roc_window: 7
+    extreme_fear_threshold: 25
+    extreme_greed_threshold: 75
+
+  onchain:
+    ma_windows: [7, 14, 30]
+    zscore_window: 90
+
+  macro:
+    return_period: 1
+    momentum_period: 14
+    correlation_window: 30
+
+  target:
+    horizon: 14  # 14-day forecast
+    type: "cumulative_log_return"
+
+models:
+  arima:
+    order: [2, 1, 2]
+    seasonal_order: [1, 0, 1, 7]
+    exog_cols: ["vix_close", "dxy_close"]
+    trend: "c"
+
+  xgboost:
+    n_steps: 14
+    hpo:
+      n_trials: 100
+      optimize_step: 7  # Optimize on step 7, share params
+      timeout: 3600  # 1 hour max
+    fixed_params:
+      objective: "reg:squarederror"
+      tree_method: "hist"
+      device: "cpu"
+      verbosity: 0
+    search_space:
+      max_depth: [3, 10]
+      learning_rate: [0.01, 0.3]
+      n_estimators: [100, 1000]
+      subsample: [0.6, 1.0]
+      colsample_bytree: [0.5, 1.0]
+      min_child_weight: [1, 10]
+      reg_alpha: [0.0, 10.0]
+      reg_lambda: [0.0, 10.0]
+
+  tft:
+    input_size: 90
+    hidden_size: 128
+    n_head: 4
+    learning_rate: 0.001
+    max_steps: 500
+    batch_size: 32
+    dropout: 0.1
+    quantiles: [0.1, 0.25, 0.5, 0.75, 0.9]
+    early_stop_patience: 10
+    val_check_steps: 50
+
+  nhits:
+    input_size: 90
+    n_stacks: 3
+    n_pool_kernel_size: [8, 4, 1]
+    n_freq_downsample: [8, 4, 1]
+    learning_rate: 0.001
+    max_steps: 500
+    batch_size: 32
+    quantiles: [0.1, 0.25, 0.5, 0.75, 0.9]
+    early_stop_patience: 10
+    val_check_steps: 50
+
+  lightgbm:
+    n_steps: 14
+    hpo:
+      n_trials: 100
+      optimize_step: 7
+      timeout: 3600
+
+  chronos:
+    model_id: "amazon/chronos-t5-small"
+    context_length: 512
+    num_samples: 20
+    temperature: 1.0
+
+validation:
+  walk_forward:
+    min_train_days: 730  # 2 years minimum
+    n_splits: 5
+    embargo_days: 14  # Match forecast horizon
+    step_days: 90  # Days between fold starts
+
+  metrics:
+    primary: "mae"
+    report:
+      - "mae"
+      - "rmse"
+      - "directional_accuracy"
+      - "interval_coverage"
+
+ensemble:
+  meta_learner: "ridge"
+  ridge_alpha: 1.0
+  cv_for_oof: true  # Use walk-forward CV for OOF predictions
+
+uncertainty:
+  cqr:
+    alpha: 0.1  # 90% coverage target
+    calibration_fraction: 0.2
+  interval_method: "aggregate"  # aggregate quantiles from all sources
+
+backtesting:
+  fees_bps: 10
+  stop_loss_pct: 50.0   # effectively disabled — let winners run
+  take_profit_pct: 100.0 # effectively disabled — let winners run
+  signal_threshold: 0.0  # long whenever model predicts positive return
+  min_hold_days: 1  # Min predicted return to go long
+
+paths:
+  models_dir: "data/models"
+  results_dir: "data/results"
